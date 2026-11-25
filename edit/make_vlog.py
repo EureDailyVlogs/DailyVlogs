@@ -19,6 +19,7 @@ import argparse, json, math, os, re, subprocess, sys
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 W, H, FPS = 1920, 1080, 30
+K = 1.0  # text scale (H / 1080)
 WIN = 6.0          # analysis window (seconds)
 MIN_SHARE = 30.0   # every clip gets at least this many seconds (if it is that long)
 
@@ -94,8 +95,12 @@ def main():
     ap.add_argument("--title", default="DAILY VLOG")
     ap.add_argument("--subtitle", default="")
     ap.add_argument("--outro", default="Thanks for watching!")
+    ap.add_argument("--res", choices=["1080p", "4k"], default="1080p")
     ap.add_argument("--outro2", default="Like & subscribe for more daily vlogs")
     a = ap.parse_args()
+    global W, H, K
+    if a.res == "4k":
+        W, H, K = 3840, 2160, 2.0
 
     os.makedirs(a.out, exist_ok=True)
     work = os.path.join(a.out, "parts")
@@ -145,16 +150,16 @@ def main():
             # title over the opening shot
             al = "alpha='if(lt(t,0.6),0,if(lt(t,1.2),(t-0.6)/0.6,if(lt(t,4.4),1,if(lt(t,5),(5-t)/0.6,0))))'"
             vf.append(f"drawbox=y=ih*0.62:w=iw:h=ih*0.22:color=black@0.35:t=fill:enable='between(t,0.6,5)'")
-            vf.append(f"drawtext=fontfile={FONT_BOLD}:text='{esc(a.title)}':fontsize=110:fontcolor=white:"
-                      f"x=(w-text_w)/2:y=h*0.64:{al}:shadowcolor=black@0.6:shadowx=3:shadowy=3")
+            vf.append(f"drawtext=fontfile={FONT_BOLD}:text='{esc(a.title)}':fontsize={int(110*K)}:fontcolor=white:"
+                      f"x=(w-text_w)/2:y=h*0.64:{al}:shadowcolor=black@0.6:shadowx={int(3*K)}:shadowy={int(3*K)}")
             if a.subtitle:
-                vf.append(f"drawtext=fontfile={FONT}:text='{esc(a.subtitle)}':fontsize=52:fontcolor=white:"
-                          f"x=(w-text_w)/2:y=h*0.64+130:{al}")
+                vf.append(f"drawtext=fontfile={FONT}:text='{esc(a.subtitle)}':fontsize={int(52*K)}:fontcolor=white:"
+                          f"x=(w-text_w)/2:y=h*0.64+{int(130*K)}:{al}")
         out = os.path.join(work, f"p{n:03d}.mp4")
         if not os.path.exists(out):
             run(["ffmpeg", "-y", "-v", "error", "-ss", f"{p['start']:.3f}", "-t", f"{dur:.3f}", "-i", p["file"],
                  "-map", "0:v:0", "-map", "0:a:0", "-vf", ",".join(vf), "-af", ",".join(af),
-                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-g", "60",
+                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18" if K > 1 else "19", "-g", "60",
                  "-c:a", "aac", "-b:a", "192k", "-ar", "48000", out + ".tmp.mp4"])
             os.replace(out + ".tmp.mp4", out)
         parts.append(out)
@@ -163,8 +168,8 @@ def main():
     outro = os.path.join(work, "outro.mp4")
     run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c=0x111111:s={W}x{H}:r={FPS}:d=6",
          "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "6",
-         "-vf", f"drawtext=fontfile={FONT_BOLD}:text='{esc(a.outro)}':fontsize=96:fontcolor=white:x=(w-text_w)/2:y=h/2-110,"
-                f"drawtext=fontfile={FONT}:text='{esc(a.outro2)}':fontsize=54:fontcolor=0xdddddd:x=(w-text_w)/2:y=h/2+30,"
+         "-vf", f"drawtext=fontfile={FONT_BOLD}:text='{esc(a.outro)}':fontsize={int(96*K)}:fontcolor=white:x=(w-text_w)/2:y=h/2-{int(110*K)},"
+                f"drawtext=fontfile={FONT}:text='{esc(a.outro2)}':fontsize={int(54*K)}:fontcolor=0xdddddd:x=(w-text_w)/2:y=h/2+{int(30*K)},"
                 "fade=t=in:d=0.6,fade=t=out:st=5.2:d=0.8,format=yuv420p",
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-g", "60", "-c:a", "aac", "-b:a", "192k", outro])
     parts.append(outro)
