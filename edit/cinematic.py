@@ -249,7 +249,7 @@ def main():
         out = os.path.join(work, f"s{i:03d}.mp4")
         if not os.path.exists(out):
             run(["ffmpeg", "-y", "-v", "error", "-ss", f"{s['start']:.3f}", "-i", s["file"], "-an",
-                 "-vf", f"fps={FPS}," + ",".join(vf), "-frames:v", str(nf),
+                 "-vf", f"fps={FPS}," + ",".join(vf) + f",setpts=N/({FPS}*TB)", "-frames:v", str(nf),
                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-g", "60", "-pix_fmt", "yuv420p",
                  out + ".tmp.mp4"])
             os.replace(out + ".tmp.mp4", out)
