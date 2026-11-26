@@ -69,7 +69,7 @@ def cut_points(bed):
 
     def target(t):
         e = np.clip((level[min(int(t * 2), len(level) - 1)] - lo) / (hi - lo + 1e-9), 0, 1)
-        return 5.0 - 2.6 * e          # calm -> ~5 s shots, intense -> ~2.4 s shots
+        return 3.2 - 1.8 * e          # calm -> ~3.2 s shots, intense -> ~1.4 s shots (chopped up)
 
     end = T - END_CARD
     cuts = [0.0]
@@ -79,14 +79,14 @@ def cut_points(bed):
         want = cuts[-1] + target(cuts[-1])
         if want > end - 1.5:
             break
-        cand = beats[(beats > cuts[-1] + 1.6) & (beats < end - 1.2)]
+        cand = beats[(beats > cuts[-1] + 1.1) & (beats < end - 1.2)]
         if len(cand) == 0:
             break
         cuts.append(float(cand[np.argmin(np.abs(cand - want))]))
     cuts.append(end)
     i = 1
     while i < len(cuts):                      # no shot longer than ~7 s
-        if cuts[i] - cuts[i - 1] > 7.0 and i > 1:
+        if cuts[i] - cuts[i - 1] > 5.0 and i > 1:
             mid = (cuts[i] + cuts[i - 1]) / 2
             cand = beats[(beats > cuts[i - 1] + 2) & (beats < cuts[i] - 2)]
             cuts.insert(i, float(cand[np.argmin(np.abs(cand - mid))]) if len(cand) else mid)
@@ -225,7 +225,7 @@ def main():
         f = pattern[i % len(pattern)] if i > 0 else "wide"
         s["frame"] = ("road" if s["long_clip"] else "tight") if f == "PUNCH" else "wide"
         # slow-mo on calm, longer shots (about every third one), never the title shot
-        s["speed"] = SLOW if (i > 0 and lengths[i] >= 3.6 and i % 5 == 1) else 1.0
+        s["speed"] = SLOW if (i > 0 and lengths[i] >= 2.8 and i % 4 == 1) else 1.0
     with open(os.path.join(a.out, "shot_list.json"), "w") as fh:
         json.dump([dict(s, at=cuts[i]) for i, s in enumerate(shots)], fh, indent=1)
 
