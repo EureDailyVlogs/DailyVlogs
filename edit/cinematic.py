@@ -55,7 +55,11 @@ def build_music(tracks, out):
     run(cmd + ["-filter_complex", fc, "-map", "[a]", "-ar", "48000", "-ac", "2", out])
 
 
-def cut_points(bed):
+PACE = {"chopped": (3.2, 1.8, 1.1, 5.0), "slow": (7.5, 2.5, 3.5, 10.0)}  # calm len, drop when intense, min, max
+
+
+def cut_points(bed, pace="chopped"):
+    calm, drop, min_len, max_len = PACE[pace]
     y, sr = librosa.load(bed, sr=22050, mono=True)
     T = len(y) / sr
     tempo, beats = librosa.beat.beat_track(y=y, sr=sr, units="time")
@@ -69,7 +73,7 @@ def cut_points(bed):
 
     def target(t):
         e = np.clip((level[min(int(t * 2), len(level) - 1)] - lo) / (hi - lo + 1e-9), 0, 1)
-        return 3.2 - 1.8 * e          # calm -> ~3.2 s shots, intense -> ~1.4 s shots (chopped up)
+        return calm - drop * e        # longer shots while calm, shorter as the music builds
 
     end = T - END_CARD
     cuts = [0.0]
@@ -79,16 +83,16 @@ def cut_points(bed):
         want = cuts[-1] + target(cuts[-1])
         if want > end - 1.5:
             break
-        cand = beats[(beats > cuts[-1] + 1.1) & (beats < end - 1.2)]
+        cand = beats[(beats > cuts[-1] + min_len) & (beats < end - 1.2)]
         if len(cand) == 0:
             break
         cuts.append(float(cand[np.argmin(np.abs(cand - want))]))
     cuts.append(end)
     i = 1
     while i < len(cuts):                      # no shot longer than ~7 s
-        if cuts[i] - cuts[i - 1] > 5.0 and i > 1:
+        if cuts[i] - cuts[i - 1] > max_len and i > 1:
             mid = (cuts[i] + cuts[i - 1]) / 2
-            cand = beats[(beats > cuts[i - 1] + 2) & (beats < cuts[i] - 2)]
+            cand = beats[(beats > cuts[i - 1] + min_len) & (beats < cuts[i] - min_len)]
             cuts.insert(i, float(cand[np.argmin(np.abs(cand - mid))]) if len(cand) else mid)
         else:
             i += 1
@@ -201,6 +205,9 @@ def main():
     ap.add_argument("--title", default="D A I L Y    V L O G")
     ap.add_argument("--subtitle", default="")
     ap.add_argument("--credit", default="")
+    ap.add_argument("--pace", choices=list(PACE), default="chopped")
+    ap.add_argument("--no-zoom", action="store_true", help="no punch-in crops")
+    ap.add_argument("--no-slowmo", action="store_true")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     work = os.path.join(a.out, "shots")
@@ -208,7 +215,7 @@ def main():
 
     bed = os.path.join(a.out, "music_bed.wav")
     build_music(a.music, bed)
-    T, cuts = cut_points(bed)
+    T, cuts = cut_points(bed, a.pace)
     fr = [round(t * FPS) for t in cuts]
     frames = [fr[i + 1] - fr[i] for i in range(len(fr) - 1)]
     lengths = [f / FPS for f in frames]
@@ -223,9 +230,9 @@ def main():
     pattern = ["wide", "PUNCH", "wide", "wide", "PUNCH", "wide"]
     for i, s in enumerate(shots):
         f = pattern[i % len(pattern)] if i > 0 else "wide"
-        s["frame"] = ("road" if s["long_clip"] else "tight") if f == "PUNCH" else "wide"
+        s["frame"] = "wide" if a.no_zoom else ("road" if s["long_clip"] else "tight") if f == "PUNCH" else "wide"
         # slow-mo on calm, longer shots (about every third one), never the title shot
-        s["speed"] = SLOW if (i > 0 and lengths[i] >= 2.8 and i % 4 == 1) else 1.0
+        s["speed"] = 1.0 if a.no_slowmo else SLOW if (i > 0 and lengths[i] >= 2.8 and i % 4 == 1) else 1.0
     with open(os.path.join(a.out, "shot_list.json"), "w") as fh:
         json.dump([dict(s, at=cuts[i]) for i, s in enumerate(shots)], fh, indent=1)
 
