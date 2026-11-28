@@ -22,11 +22,14 @@ def main():
     ap.add_argument("--crop", nargs=4, type=int, required=True, metavar=("X", "Y", "W", "H"))
     ap.add_argument("--title", default="DAILY VLOG")
     ap.add_argument("--subtitle", default="CINEMATIC DRIVE")
+    ap.add_argument("--4k", dest="uhd", action="store_true", help="3840x2160 output")
     a = ap.parse_args()
+    k = 3 if a.uhd else 1
+    OW, OH = 1280 * k, 720 * k
     x, y, w, h = a.crop
     tmp = os.path.join(tempfile.mkdtemp(), "graded.png")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", a.photo, "-vf",
-                    f"crop={w}:{h}:{x}:{y},scale=1280:720:flags=lanczos,{GRADE}", "-frames:v", "1", tmp], check=True)
+                    f"crop={w}:{h}:{x}:{y},scale={OW}:{OH}:flags=lanczos,{GRADE}", "-frames:v", "1", tmp], check=True)
     img = Image.open(tmp).convert("RGBA")
     W, H = img.size
 
@@ -49,23 +52,24 @@ def main():
             cx += cw + spacing
         return layer
 
-    title_font = ImageFont.truetype(BLACK, 150)
-    sub_font = ImageFont.truetype(BOLD, 40)
-    title = text_layer(a.title, title_font, 40, (255, 255, 255, 255), spacing=4)
-    shadow = text_layer(a.title, title_font, 46, (0, 0, 0, 200), spacing=4).filter(ImageFilter.GaussianBlur(8))
+    title_font = ImageFont.truetype(BLACK, 150 * k)
+    sub_font = ImageFont.truetype(BOLD, 40 * k)
+    title = text_layer(a.title, title_font, 40 * k, (255, 255, 255, 255), spacing=4 * k)
+    shadow = text_layer(a.title, title_font, 46 * k, (0, 0, 0, 200), spacing=4 * k).filter(ImageFilter.GaussianBlur(8 * k))
     img = Image.alpha_composite(img, shadow)
     img = Image.alpha_composite(img, title)
 
     # red accent bar + spaced subtitle
     d = ImageDraw.Draw(img)
-    sub = text_layer(a.subtitle, sub_font, 222, (255, 255, 255, 240), spacing=12)
-    sub_sh = text_layer(a.subtitle, sub_font, 225, (0, 0, 0, 200), spacing=12).filter(ImageFilter.GaussianBlur(4))
+    sub = text_layer(a.subtitle, sub_font, 222 * k, (255, 255, 255, 240), spacing=12 * k)
+    sub_sh = text_layer(a.subtitle, sub_font, 225 * k, (0, 0, 0, 200), spacing=12 * k).filter(ImageFilter.GaussianBlur(4 * k))
     img = Image.alpha_composite(img, sub_sh)
     img = Image.alpha_composite(img, sub)
     d = ImageDraw.Draw(img)
-    d.rectangle([(W / 2 - 70, 205), (W / 2 + 70, 211)], fill=(220, 30, 40, 255))
+    d.rectangle([(W / 2 - 70 * k, 205 * k), (W / 2 + 70 * k, 211 * k)], fill=(220, 30, 40, 255))
 
-    img.convert("RGB").save(a.out, quality=92)
+    img = img.convert("RGB").filter(ImageFilter.UnsharpMask(radius=2 * k, percent=40, threshold=2)) if k > 1 else img.convert("RGB")
+    img.save(a.out, quality=93)
     print("saved", a.out, img.size)
 
 
