@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Make a 1280x720 YouTube thumbnail from a photo.
+
+Usage: python3 thumbnail.py PHOTO OUT.jpg --crop X Y W H [--title ..] [--subtitle ..]
+The crop box (in source pixels) should be 16:9. Applies the same warm cinematic
+grade as cinematic.py, a top gradient for legibility, and bold title text.
+"""
+import argparse, subprocess, tempfile, os
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+BLACK = "/usr/share/fonts/opentype/inter/InterDisplay-Black.otf"
+BOLD = "/usr/share/fonts/opentype/inter/Inter-Bold.otf"
+GRADE = ("eq=contrast=1.08:saturation=1.0:brightness=0.0,format=gbrp,"
+         "colorbalance=rs=-0.02:bs=0.03:rm=0.03:bm=-0.03:rh=0.04:gh=0.015:bh=-0.03,"
+         "curves=master='0/0.03 0.25/0.23 0.5/0.51 0.75/0.8 1/0.98',vignette=angle=PI/5")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("photo")
+    ap.add_argument("out")
+    ap.add_argument("--crop", nargs=4, type=int, required=True, metavar=("X", "Y", "W", "H"))
+    ap.add_argument("--title", default="DAILY VLOG")
+    ap.add_argument("--subtitle", default="CINEMATIC DRIVE")
+    a = ap.parse_args()
+    x, y, w, h = a.crop
+    tmp = os.path.join(tempfile.mkdtemp(), "graded.png")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", a.photo, "-vf",
+                    f"crop={w}:{h}:{x}:{y},scale=1280:720:flags=lanczos,{GRADE}", "-frames:v", "1", tmp], check=True)
+    img = Image.open(tmp).convert("RGBA")
+    W, H = img.size
+
+    # dark gradient across the top for text legibility
+    grad = Image.new("L", (1, H))
+    for j in range(H):
+        grad.putpixel((0, j), int(190 * max(0.0, 1 - j / (H * 0.5)) ** 1.6))
+    shade = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    shade.putalpha(grad.resize((W, H)))
+    img = Image.alpha_composite(img, shade)
+
+    def text_layer(txt, font, y, fill, spacing=0):
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        widths = [d.textlength(c, font=font) for c in txt]
+        total = sum(widths) + spacing * (len(txt) - 1)
+        cx = (W - total) / 2
+        for c, cw in zip(txt, widths):
+            d.text((cx, y), c, font=font, fill=fill)
+            cx += cw + spacing
+        return layer
+
+    title_font = ImageFont.truetype(BLACK, 150)
+    sub_font = ImageFont.truetype(BOLD, 40)
+    title = text_layer(a.title, title_font, 40, (255, 255, 255, 255), spacing=4)
+    shadow = text_layer(a.title, title_font, 46, (0, 0, 0, 200), spacing=4).filter(ImageFilter.GaussianBlur(8))
+    img = Image.alpha_composite(img, shadow)
+    img = Image.alpha_composite(img, title)
+
+    # red accent bar + spaced subtitle
+    d = ImageDraw.Draw(img)
+    sub = text_layer(a.subtitle, sub_font, 222, (255, 255, 255, 240), spacing=12)
+    sub_sh = text_layer(a.subtitle, sub_font, 225, (0, 0, 0, 200), spacing=12).filter(ImageFilter.GaussianBlur(4))
+    img = Image.alpha_composite(img, sub_sh)
+    img = Image.alpha_composite(img, sub)
+    d = ImageDraw.Draw(img)
+    d.rectangle([(W / 2 - 70, 205), (W / 2 + 70, 211)], fill=(220, 30, 40, 255))
+
+    img.convert("RGB").save(a.out, quality=92)
+    print("saved", a.out, img.size)
+
+
+if __name__ == "__main__":
+    main()
